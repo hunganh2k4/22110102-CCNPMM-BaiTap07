@@ -1,35 +1,65 @@
 import React from "react";
 
-export const Button = ({ children, variant = "primary", ...props }: any) => {
-  const styles: any = {
+export const Button = ({
+  children,
+  variant = "primary",
+  size = "md",
+  style = {},
+  ...props
+}: any) => {
+  const base: any = {
+    borderRadius: 8,
+    border: "none",
+    cursor: "pointer",
+    fontWeight: 600,
+    transition: "all 0.15s ease",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  };
+
+  const sizes: any = {
+    sm: { padding: "6px 10px", fontSize: 13 },
+    md: { padding: "10px 16px", fontSize: 15 },
+  };
+
+  const variants: any = {
     primary: {
-      padding: "10px 20px",
-      background: "#007bff",
+      background: "#1890ff",
       color: "#fff",
-      borderRadius: 8,
-      border: "none",
-      cursor: "pointer",
-      fontWeight: 500,
-      transition: "all 0.2s",
+      border: "1px solid rgba(0,0,0,0.06)",
     },
     secondary: {
-      padding: "10px 20px",
-      background: "#f0f0f0",
-      color: "#333",
-      borderRadius: 8,
-      border: "1px solid #ccc",
-      cursor: "pointer",
-      fontWeight: 500,
-      transition: "all 0.2s",
+      background: "#f5f7fa",
+      color: "#222",
+      border: "1px solid #e6e9ee",
     },
+    danger: {
+      background: "#ff4d4f",
+      color: "#fff",
+      border: "1px solid rgba(0,0,0,0.06)",
+    },
+  };
+
+  const combined = {
+    ...base,
+    ...(sizes[size] || sizes.md),
+    ...(variants[variant] || variants.primary),
+    ...(style || {}),
   };
 
   return (
     <button
       {...props}
-      style={{
-        ...styles[variant],
-        ...(props.style || {}),
+      style={combined}
+      onMouseEnter={(e) => {
+        const el = e.currentTarget as HTMLButtonElement;
+        el.style.filter = "brightness(0.95)";
+      }}
+      onMouseLeave={(e) => {
+        const el = e.currentTarget as HTMLButtonElement;
+        el.style.filter = "none";
       }}
     >
       {children}

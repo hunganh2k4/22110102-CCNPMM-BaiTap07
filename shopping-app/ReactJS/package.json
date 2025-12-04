@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.1.0",
-    "anhphan-cart-library": "^1.0.2",
+    "anhphan-cart-library": "^1.0.3",
     "antd": "^5.28.1",
     "axios": "^1.13.2",
     "jwt-decode": "^4.0.0",

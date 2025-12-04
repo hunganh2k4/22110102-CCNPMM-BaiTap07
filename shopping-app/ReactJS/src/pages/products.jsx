@@ -29,7 +29,7 @@ import {
 import { getProductsApi } from '../util/api';
 import { message } from 'antd';
 import { jwtDecode } from "jwt-decode";
-import { Button as CartButton } from 'anhphan-cart-library';
+import { useCart, CartList, Button as LibButton, Modal as LibModal } from 'anhphan-cart-library';
 import { useNavigate } from 'react-router-dom';
 
 const { Option } = Select;
@@ -76,105 +76,48 @@ const ProductsPage = () => {
         maxPrice: ""
     });
 
-    // --- CART STATE (new) ---
+    // use cart hook from library
+    const { items, addItem, increase, decrease, removeItem, toggleSelect, selectAll, clearCart, getSelectedItems, totalSelected } = useCart();
     const [cartVisible, setCartVisible] = useState(false);
-    const [cartItems, setCartItems] = useState([]);
 
-    // load cart from localStorage on mount
-    useEffect(() => {
-        try {
-            const raw = localStorage.getItem("cart");
-            if (raw) setCartItems(JSON.parse(raw));
-        } catch (e) {
-            console.warn("Failed load cart", e);
-        }
-    }, []);
-
-    const saveCart = (items) => {
-        setCartItems(items);
-        try {
-            localStorage.setItem("cart", JSON.stringify(items));
-        } catch (e) {
-            console.warn("Failed save cart", e);
-        }
-    };
-
-    // --- MISSING CART HANDLERS (ADDED) ---
-    const handleViewCart = () => {
-        setCartVisible(true);
-    };
-
-    const handleCloseCart = () => {
-        setCartVisible(false);
-    };
+    const handleViewCart = () => setCartVisible(true);
+    const handleCloseCart = () => setCartVisible(false);
 
     const handleAddToCart = (productId) => {
-        try {
-            const product = products.find(p => p._id === productId);
-            if (!product) {
-                message.error("Không tìm thấy sản phẩm để thêm");
-                return;
-            }
-
-            const next = [...cartItems];
-            const idx = next.findIndex(i => i._id === productId);
-            if (idx > -1) {
-                next[idx].quantity = (next[idx].quantity || 1) + 1;
-            } else {
-                next.push({
-                    _id: product._id,
-                    name: product.name,
-                    price: product.price,
-                    image: product.image,
-                    quantity: 1,
-                    selected: true
-                });
-            }
-
-            saveCart(next);
-            message.success("Đã thêm sản phẩm vào giỏ hàng");
-        } catch (err) {
-            console.error(err);
-            message.error("Lỗi khi thêm giỏ hàng");
+        const product = products.find(p => p._id === productId);
+        if (!product) {
+            message.error("Không tìm thấy sản phẩm để thêm");
+            return;
         }
+        addItem({
+            _id: product._id,
+            name: product.name,
+            price: product.price,
+            image: product.image,
+            quantity: 1,
+            selected: true
+        });
+        message.success("Đã thêm sản phẩm vào giỏ hàng");
     };
 
-    const handleIncrease = (itemId) => {
-        const next = cartItems.map(i => i._id === itemId ? { ...i, quantity: (i.quantity || 1) + 1 } : i);
-        saveCart(next);
-    };
-
-    const handleDecrease = (itemId) => {
-        const next = cartItems.map(i => i._id === itemId ? { ...i, quantity: Math.max(1, (i.quantity || 1) - 1) } : i);
-        saveCart(next);
-    };
-
-    const handleRemove = (itemId) => {
-        const next = cartItems.filter(i => i._id !== itemId);
-        saveCart(next);
-    };
-
-    const handleToggleSelect = (itemId, checked) => {
-        const next = cartItems.map(i => i._id === itemId ? { ...i, selected: checked } : i);
-        saveCart(next);
-    };
-
-    const handleSelectAll = (checked) => {
-        const next = cartItems.map(i => ({ ...i, selected: checked }));
-        saveCart(next);
-    };
-
-    const selectedItems = cartItems.filter(i => i.selected);
-    const totalSelected = selectedItems.reduce((sum, it) => sum + (Number(it.price || 0) * Number(it.quantity || 1)), 0);
-
+    const handleIncrease = (id) => increase(id);
+    const handleDecrease = (id) => decrease(id);
+    const handleRemove = (id) => removeItem(id);
+    const handleToggleSelect = (id, checked) => toggleSelect(id, checked);
+    const handleSelectAll = (checked) => selectAll(checked);
+    const selectedItems = getSelectedItems();
+    const totalSelectedValue = totalSelected();
     const handleProceedCheckout = () => {
-        if (selectedItems.length === 0) {
+        if (!selectedItems.length) {
             message.warning("Vui lòng chọn ít nhất 1 sản phẩm để thanh toán");
             return;
         }
-        message.success(`Thanh toán ${selectedItems.length} sản phẩm - Tổng ${formatPrice(totalSelected)}`);
-        const remaining = cartItems.filter(i => !i.selected);
-        saveCart(remaining);
+        message.success(`Thanh toán ${selectedItems.length} sản phẩm - Tổng ${formatPrice(totalSelectedValue)}`);
+        // remove selected items to simulate checkout
+        const remaining = items.filter((i) => !i.selected);
+        // replace entire cart: clear then add remaining (library offers clearCart)
+        clearCart();
+        remaining.forEach(r => addItem(r));
         setCartVisible(false);
     };
 
@@ -258,8 +201,6 @@ const ProductsPage = () => {
     };
 
 
-    
-
 
     return (
         <div style={{ 
@@ -268,20 +209,18 @@ const ProductsPage = () => {
             minHeight: '100vh',
             position: 'relative' // Added for positioning the View Cart button
         }}>
-            {/* View Cart Button */}
-            <CartButton 
-                onClick={handleViewCart} 
-                style={{ 
-                    position: 'absolute', 
-                    top: 20, 
-                    right: 20, 
-                    backgroundColor: '#1890ff', 
-                    color: '#fff', 
-                    zIndex: 1000 
+            {/* View Cart Button (library) */}
+            <LibButton
+                onClick={handleViewCart}
+                style={{
+                    position: 'absolute',
+                    top: 20,
+                    right: 20,
+                    zIndex: 1000
                 }}
             >
-                View Cart ({cartItems.length})
-            </CartButton>
+                View Cart ({items.length})
+            </LibButton>
 
             {/* Header */}
             <div style={{ textAlign: 'center', marginBottom: 40 }}>
@@ -577,64 +516,45 @@ const ProductsPage = () => {
                 </>
             )}
 
-            {/* Insert Cart Modal (new) */}
-            <Modal
-                title="Giỏ hàng của bạn"
-                open={cartVisible}
-                onCancel={handleCloseCart}
-                footer={null}
-            >
+            {/* Insert Cart Modal (library UI) */}
+            <LibModal open={cartVisible} onClose={handleCloseCart} title="Giỏ hàng của bạn">
                 <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
-                        <strong>{cartItems.length}</strong> sản phẩm trong giỏ
+                        <strong>{items.length}</strong> sản phẩm trong giỏ
                     </div>
                     <div>
-                        <Button size="small" onClick={() => handleSelectAll(true)} style={{ marginRight: 8 }}>Chọn tất cả</Button>
-                        <Button size="small" onClick={() => handleSelectAll(false)}>Bỏ chọn</Button>
+                        <LibButton size="sm" style={{ marginRight: 8 }} onClick={() => handleSelectAll(true)}>Chọn tất cả</LibButton>
+                        <LibButton size="sm" onClick={() => handleSelectAll(false)}>Bỏ chọn</LibButton>
                     </div>
                 </div>
 
-                {cartItems.length === 0 ? (
+                {items.length === 0 ? (
                     <Empty description="Giỏ hàng trống" />
                 ) : (
-                    <List
-                        dataSource={cartItems}
-                        renderItem={item => (
-                            <List.Item
-                                key={item._id}
-                                actions={[
-                                    <Button size="small" onClick={() => handleDecrease(item._id)}>-</Button>,
-                                    <div style={{ padding: '0 8px' }}>{item.quantity}</div>,
-                                    <Button size="small" onClick={() => handleIncrease(item._id)}>+</Button>,
-                                    <Button danger size="small" onClick={() => handleRemove(item._id)}>Xóa</Button>
-                                ]}
-                            >
-                                <List.Item.Meta
-                                    avatar={<img src={item.image} alt={item.name} style={{ width: 64, height: 64, objectFit: 'contain' }} />}
-                                    title={<div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                        <Checkbox checked={item.selected} onChange={(e) => handleToggleSelect(item._id, e.target.checked)} />
-                                        <span>{item.name}</span>
-                                    </div>}
-                                    description={<div>{formatPrice(item.price)} x {item.quantity}</div>}
-                                />
-                            </List.Item>
-                        )}
-                    />
+                    <div style={{ marginBottom: 12 }}>
+                        <CartList
+                            items={items}
+                            onIncrease={handleIncrease}
+                            onDecrease={handleDecrease}
+                            onDelete={handleRemove}
+                            onToggleSelect={handleToggleSelect}
+                        />
+                    </div>
                 )}
 
                 <Divider />
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
                     <div>
-                        <div>Tổng (đã chọn): <strong style={{ color: '#ff4d4f' }}>{formatPrice(totalSelected)}</strong></div>
+                        <div>Tổng (đã chọn): <strong style={{ color: '#ff4d4f' }}>{formatPrice(totalSelectedValue)}</strong></div>
                     </div>
-                    <div>
-                        <Button onClick={handleCloseCart} style={{ marginRight: 8 }}>Đóng</Button>
-                        <Button type="primary" onClick={handleProceedCheckout} disabled={selectedItems.length === 0}>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                        <LibButton size="sm" onClick={handleCloseCart}>Đóng</LibButton>
+                        <LibButton size="sm" variant="primary" onClick={handleProceedCheckout} disabled={selectedItems.length === 0}>
                             Thanh toán ({selectedItems.length})
-                        </Button>
+                        </LibButton>
                     </div>
                 </div>
-            </Modal>
+            </LibModal>
         </div>
     );
 };

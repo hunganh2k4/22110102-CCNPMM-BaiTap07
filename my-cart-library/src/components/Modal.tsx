@@ -7,11 +7,13 @@ export const Modal = ({ open, onClose, children, title }: any) => {
   return (
     <div style={styles.overlay}>
       <div style={styles.box}>
-        {title && <h3 style={{ marginTop: 0 }}>{title}</h3>}
-        <div>{children}</div>
-        <Button onClick={onClose} variant="secondary" style={{ marginTop: 16 }}>
-          Close
-        </Button>
+        <div style={styles.header}>
+          {title && <h3 style={{ margin: 0 }}>{title}</h3>}
+          <Button variant="secondary" onClick={onClose} size="sm">
+            Đóng
+          </Button>
+        </div>
+        <div style={{ marginTop: 12 }}>{children}</div>
       </div>
     </div>
   );
@@ -21,7 +23,7 @@ const styles: any = {
   overlay: {
     position: "fixed",
     inset: 0,
-    background: "rgba(0,0,0,0.5)",
+    background: "rgba(0,0,0,0.45)",
     display: "flex",
     justifyContent: "center",
     alignItems: "center",
@@ -29,10 +31,16 @@ const styles: any = {
   },
   box: {
     background: "#fff",
-    padding: 24,
+    padding: 20,
     borderRadius: 12,
-    minWidth: 320,
-    maxWidth: "90%",
-    boxShadow: "0 8px 24px rgba(0,0,0,0.2)",
+    minWidth: 340,
+    maxWidth: 800,
+    width: "90%",
+    boxShadow: "0 12px 36px rgba(0,0,0,0.16)",
+  },
+  header: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
 };
