@@ -15,8 +15,8 @@ import {
     Space,
     Divider,
     Typography,
-    Modal, // added
-    Checkbox, // added
+    Modal, 
+    Checkbox, 
 } from 'antd';
 import {
     SearchOutlined,
@@ -27,9 +27,8 @@ import {
     EyeOutlined
 } from '@ant-design/icons';
 import { getProductsApi } from '../util/api';
-import { jwtDecode } from "jwt-decode";
-import { useCart, CartList, Button as LibButton, Modal as LibModal } from 'anhphan-cart-library';
-import axios from '../util/axios.customize'; // added: use axios instance with auth header
+import { CartList, Button as LibButton, Modal as LibModal } from 'anhphan-cart-library';
+import axios from '../util/axios.customize';
 import { useNavigate } from 'react-router-dom';
 
 const { Option } = Select;
@@ -52,6 +51,58 @@ const sortOptions = [
 
 const ProductsPage = () => {
     const navigate = useNavigate();
+
+    // CART FROM SERVER
+    const [cartItems, setCartItems] = useState([]);
+    const fetchCart = useCallback(async () => {
+        try {
+            const query = `query { cart { id userId items { productId quantity selected } } }`;
+            const resp = await axios.post('/v1/graphql', { query });
+            const body = resp ?? {};
+            let cart = null;
+            if (body.data && body.data.cart) cart = body.data.cart;
+            else if (body.cart) cart = body.cart;
+            else if (body.data && body.data.data && body.data.data.cart) cart = body.data.data.cart;
+            if (!cart || !Array.isArray(cart.items)) {
+                setCartItems([]);
+                return;
+            }
+
+            // enrich items with product details
+            const enriched = await Promise.all(cart.items.map(async (it) => {
+                const pid = it.productId;
+                try {
+                    const pRes = await axios.get(`/v1/api/products/${pid}`);
+                    // pRes may be { EC:0, data: {...} } or already data
+                    const prod = pRes?.data?.data ?? pRes?.data ?? pRes?.data?.data ?? pRes?.data; // best-effort
+                    const real = (pRes?.data && pRes?.data.data) ? pRes.data.data : (pRes?.data?.name ? pRes.data : (pRes?.name ? pRes : null));
+                    // fallback parse
+                    const productObj = real || (pRes && pRes.data) || null;
+                    return {
+                        _id: pid,
+                        quantity: it.quantity,
+                        selected: !!it.selected,
+                        name: productObj?.name || "",
+                        price: productObj?.price ?? 0,
+                        image: productObj?.image || ""
+                    };
+                } catch (e) {
+                    // if product details fail, still include id/qty/selected
+                    return { _id: pid, quantity: it.quantity, selected: !!it.selected, name: "", price: 0, image: "" };
+                }
+            }));
+
+            setCartItems(enriched);
+        } catch (error) {
+            console.error("fetchCart error:", error);
+            setCartItems([]);
+        }
+    }, []);
+
+    useEffect(() => {
+        // fetch cart on mount so UI shows server cart
+        fetchCart();
+    }, [fetchCart]);
 
     const [loading, setLoading] = useState(false);
     const [products, setProducts] = useState([]);
@@ -76,45 +127,103 @@ const ProductsPage = () => {
         maxPrice: ""
     });
 
-    // use cart hook from library
-    const { items, addItem, increase, decrease, removeItem, toggleSelect, selectAll, clearCart, getSelectedItems, totalSelected } = useCart();
     const [cartVisible, setCartVisible] = useState(false);
 
     const handleViewCart = () => setCartVisible(true);
     const handleCloseCart = () => setCartVisible(false);
 
-    const handleAddToCart = (productId) => {
-        const product = products.find(p => p._id === productId);
-        if (!product) {
-            alert("Không tìm thấy sản phẩm để thêm");
-            return;
+    const handleAddToCart = async (productId) => {
+        const prev = [...cartItems];
+        // optimistic update
+        const existing = prev.find(i => i._id === productId);
+        let optimistic;
+        if (existing) {
+            optimistic = prev.map(i => i._id === productId ? { ...i, quantity: (i.quantity || 0) + 1 } : i);
+        } else {
+            const prod = products.find(p => p._id === productId) || {};
+            optimistic = [
+                {
+                    _id: productId,
+                    quantity: 1,
+                    selected: true,
+                    name: prod?.name || "",
+                    price: prod?.price ?? 0,
+                    image: prod?.image || ""
+                },
+                ...prev
+            ];
         }
-        addItem({
-            _id: product._id,
-            name: product.name,
-            price: product.price,
-            image: product.image,
-            quantity: 1,
-            selected: true
-        });
-        message.success("Đã thêm sản phẩm vào giỏ hàng");
+        setCartItems(optimistic);
+
+        try {
+            const mutation = `
+              mutation AddToCart($productId: ID!, $quantity: Int!) {
+                addToCart(productId: $productId, quantity: $quantity) {
+                  id userId items { productId quantity selected }
+                }
+              }
+            `;
+            const variables = { productId, quantity: 1 };
+            const resp = await axios.post('/v1/graphql', { query: mutation, variables });
+            const body = resp ?? {};
+            const cartResp = body?.data?.addToCart ?? body?.addToCart ?? (body?.data?.cart ?? null);
+            if (cartResp) {
+                alert("Đã thêm sản phẩm vào giỏ hàng");
+                await fetchCart(); // sync with server
+            } else {
+                throw new Error("addToCart failed");
+            }
+        } catch (err) {
+            console.error("addToCart error", err);
+            setCartItems(prev); // rollback
+            alert("Lỗi khi thêm giỏ hàng");
+        }
     };
 
-    const handleIncrease = (id) => increase(id);
-    const handleDecrease = (id) => decrease(id);
-    const handleRemove = (id) => removeItem(id);
-    const handleToggleSelect = (id, checked) => toggleSelect(id, checked);
-    const handleSelectAll = (checked) => selectAll(checked);
-    const selectedItems = getSelectedItems();
-    const totalSelectedValue = totalSelected();
+    // increment/decrement call updateCartItem mutation and refresh
+    const handleIncrease = async (id) => {
+        const item = cartItems.find(i => i._id === id);
+        if (!item) return;
+        const newQ = (item.quantity || 0) + 1;
+        const mut = `mutation Update($productId: ID!, $quantity: Int!) { updateCartItem(productId:$productId, quantity:$quantity) { id } }`;
+        await axios.post('/v1/graphql', { query: mut, variables: { productId: id, quantity: newQ } });
+        await fetchCart();
+    };
+    const handleDecrease = async (id) => {
+        const item = cartItems.find(i => i._id === id);
+        if (!item) return;
+        const newQ = Math.max(1, (item.quantity || 1) - 1);
+        const mut = `mutation Update($productId: ID!, $quantity: Int!) { updateCartItem(productId:$productId, quantity:$quantity) { id } }`;
+        await axios.post('/v1/graphql', { query: mut, variables: { productId: id, quantity: newQ } });
+        await fetchCart();
+    };
+    const handleRemove = async (id) => {
+        const mut = `mutation Remove($productId: ID!) { removeFromCart(productId:$productId) { id } }`;
+        await axios.post('/v1/graphql', { query: mut, variables: { productId: id } });
+        await fetchCart();
+    };
+    const handleToggleSelect = async (id, checked) => {
+        const mut = `mutation Toggle($productIds: [ID!]!, $selected: Boolean!) { toggleSelectItems(productIds:$productIds, selected:$selected) { id } }`;
+        await axios.post('/v1/graphql', { query: mut, variables: { productIds: [id], selected: checked } });
+        await fetchCart();
+    };
+    const handleSelectAll = async (checked) => {
+        const ids = cartItems.map(i => i._id);
+        if (ids.length === 0) return;
+        const mut = `mutation Toggle($productIds: [ID!]!, $selected: Boolean!) { toggleSelectItems(productIds:$productIds, selected:$selected) { id } }`;
+        await axios.post('/v1/graphql', { query: mut, variables: { productIds: ids, selected: checked } });
+        await fetchCart();
+    };
+
+    const selectedItems = cartItems.filter(i => i.selected);
+    const totalSelectedValue = selectedItems.reduce((s, it) => s + Number(it.price || 0) * Number(it.quantity || 0), 0);
     const handleProceedCheckout = async () => {
+        const prev = [...cartItems];
         try {
             if (!selectedItems.length) {
                 alert("Vui lòng chọn ít nhất 1 sản phẩm để thanh toán");
                 return;
             }
-
-            // Ensure user is logged in
             const token = localStorage.getItem("access_token");
             if (!token) {
                 alert("Vui lòng đăng nhập để thanh toán");
@@ -122,67 +231,35 @@ const ProductsPage = () => {
                 return;
             }
 
-            // Prepare GraphQL mutation and variables
+            // optimistic: remove selected from UI immediately
+            const optimistic = cartItems.filter(i => !i.selected);
+            setCartItems(optimistic);
+
             const gql = `
               mutation Checkout($items: [CheckoutItemInput!]) {
-                checkout(items: $items) {
-                  EC
-                  EM
-                  order { id total status items { productId quantity price name } }
-                }
+                checkout(items: $items) { EC EM order { id total } }
               }
             `;
-
-            const variables = {
-              items: selectedItems.map(i => ({
-                productId: i._id,
-                name: i.name,
-                price: i.price,
-                quantity: i.quantity
-              }))
-            };
-
+            const variables = { items: selectedItems.map(i => ({ productId: i._id, name: i.name, price: i.price, quantity: i.quantity })) };
             const resp = await axios.post('/v1/graphql', { query: gql, variables });
-
-            // Normalize possible shapes (axios.customize may return response.data or error.response.data)
             const body = resp ?? {};
-
-            // Possible shapes:
-            // 1) { data: { checkout: { EC, EM, order } } }   <-- if interceptor didn't unwrap
-            // 2) { checkout: { EC, EM, order } }            <-- if interceptor returned { data: ... } already
-            // 3) { EC, EM } or { message } on error
-            let result = null;
-            if (body.data && body.data.checkout) result = body.data.checkout;
-            else if (body.checkout) result = body.checkout;
-            else if (body.EC !== undefined || body.EM !== undefined) result = body;
-            else if (body.message) {
-                message.error(body.message);
-                return;
-            } else {
-                // unexpected shape
-                console.error("Unexpected GraphQL response:", body);
-                alert("Lỗi phản hồi từ server");
-                return;
-            }
-
+            const result = body?.data?.checkout ?? body?.checkout ?? body;
             if (result && Number(result.EC) === 0) {
                 alert(result.EM || "Thanh toán thành công");
-                // remove paid items from local cart
-                selectedItems.forEach(si => {
-                    try { removeItem(si._id); } catch (e) { /* ignore */ }
-                });
+                await fetchCart(); // ensure server sync
                 setCartVisible(false);
             } else {
-                // show EM or fallback
-                const em = result?.EM || result?.message || "Thanh toán không thành công";
-                alert(em);
+                // rollback if failed
+                setCartItems(prev);
+                alert(result?.EM || "Thanh toán không thành công");
             }
         } catch (err) {
             console.error("checkout error:", err);
-            message.error("Lỗi khi thực hiện thanh toán");
+            setCartItems(prev); // rollback
+            alert("Lỗi khi thực hiện thanh toán");
         }
-     };
- 
+    };
+
     // Fetch Products
     const fetchProducts = useCallback(async () => {
         try {
@@ -273,7 +350,7 @@ const ProductsPage = () => {
         }}>
             {/* View Cart Button (library) */}
             <LibButton
-                onClick={handleViewCart}
+                onClick={async () => { await fetchCart(); handleViewCart(); }}
                 style={{
                     position: 'absolute',
                     top: 20,
@@ -281,7 +358,7 @@ const ProductsPage = () => {
                     zIndex: 1000
                 }}
             >
-                View Cart ({items.length})
+                View Cart ({cartItems.length})
             </LibButton>
 
             {/* Header */}
@@ -582,7 +659,7 @@ const ProductsPage = () => {
             <LibModal open={cartVisible} onClose={handleCloseCart} title="Giỏ hàng của bạn">
                 <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
-                        <strong>{items.length}</strong> sản phẩm trong giỏ
+                        <strong>{cartItems.length}</strong> sản phẩm trong giỏ
                     </div>
                     <div>
                         <LibButton size="sm" style={{ marginRight: 8 }} onClick={() => handleSelectAll(true)}>Chọn tất cả</LibButton>
@@ -590,12 +667,12 @@ const ProductsPage = () => {
                     </div>
                 </div>
 
-                {items.length === 0 ? (
+                {cartItems.length === 0 ? (
                     <Empty description="Giỏ hàng trống" />
                 ) : (
                     <div style={{ marginBottom: 12 }}>
                         <CartList
-                            items={items}
+                            items={cartItems}
                             onIncrease={handleIncrease}
                             onDecrease={handleDecrease}
                             onDelete={handleRemove}

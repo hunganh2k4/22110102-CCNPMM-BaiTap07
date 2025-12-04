@@ -13,7 +13,7 @@ const getCart = async (userId) => {
 
 const addToCart = async (userId, productId, quantity = 1) => {
     try {
-        productId = mongoose.Types.ObjectId(productId);
+        productId = new mongoose.Types.ObjectId(productId);
         let cart = await Cart.findOne({ userId });
         if (!cart) {
             cart = await Cart.create({ userId, items: [{ productId, quantity }] });
@@ -36,7 +36,7 @@ const addToCart = async (userId, productId, quantity = 1) => {
 
 const updateCartItem = async (userId, productId, quantity) => {
     try {
-        productId = mongoose.Types.ObjectId(productId);
+        productId = new mongoose.Types.ObjectId(productId);
         const cart = await Cart.findOne({ userId });
         if (!cart) return null;
         const idx = cart.items.findIndex(i => i.productId.equals(productId));
@@ -56,7 +56,7 @@ const updateCartItem = async (userId, productId, quantity) => {
 
 const removeFromCart = async (userId, productId) => {
     try {
-        productId = mongoose.Types.ObjectId(productId);
+        productId = new mongoose.Types.ObjectId(productId);
         const cart = await Cart.findOne({ userId });
         if (!cart) return null;
         cart.items = cart.items.filter(i => !i.productId.equals(productId));
@@ -72,7 +72,7 @@ const toggleSelectItems = async (userId, productIds = [], selected = true) => {
     try {
         const cart = await Cart.findOne({ userId });
         if (!cart) return null;
-        const ids = productIds.map(id => mongoose.Types.ObjectId(id));
+        const ids = productIds.map(id => new mongoose.Types.ObjectId(id));
         cart.items = cart.items.map(i => {
             if (ids.some(pid => pid.equals(i.productId))) {
                 return { ...i.toObject(), selected };
