@@ -1,0 +1,79 @@
+# =========================
+# Node / General
+# =========================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+dist/
+build/
+.env
+.env.local
+.env.*.local
+
+# =========================
+# Logs
+# =========================
+logs
+*.log
+logs/*.log
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# =========================
+# OS / Editor
+# =========================
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# =========================
+# Testing
+# =========================
+coverage/
+.nyc_output/
+
+# =========================
+# Optional caches
+# =========================
+.cache/
+.eslintcache
+stylelintcache
+.parcel-cache/
+.terraform/
+
+# =========================
+# React (Vite)
+# =========================
+vite.config.js.timestamp
+.vite/
+
+# =========================
+# Build output (React)
+# =========================
+/react-app/build/
+/react-app/dist/
+
+# =========================
+# MongoDB
+# =========================
+/dump/
+
+# =========================
+# Local files
+# =========================
+temp/
+tmp/
+uploads/
+public/uploads/
+
+# =========================
+# PM2 logs
+# =========================
+.pids/
+.pm2/logs/
