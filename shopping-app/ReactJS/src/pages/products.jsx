@@ -27,9 +27,9 @@ import {
     EyeOutlined
 } from '@ant-design/icons';
 import { getProductsApi } from '../util/api';
-import { message } from 'antd';
 import { jwtDecode } from "jwt-decode";
 import { useCart, CartList, Button as LibButton, Modal as LibModal } from 'anhphan-cart-library';
+import axios from '../util/axios.customize'; // added: use axios instance with auth header
 import { useNavigate } from 'react-router-dom';
 
 const { Option } = Select;
@@ -86,7 +86,7 @@ const ProductsPage = () => {
     const handleAddToCart = (productId) => {
         const product = products.find(p => p._id === productId);
         if (!product) {
-            message.error("Không tìm thấy sản phẩm để thêm");
+            alert("Không tìm thấy sản phẩm để thêm");
             return;
         }
         addItem({
@@ -107,20 +107,82 @@ const ProductsPage = () => {
     const handleSelectAll = (checked) => selectAll(checked);
     const selectedItems = getSelectedItems();
     const totalSelectedValue = totalSelected();
-    const handleProceedCheckout = () => {
-        if (!selectedItems.length) {
-            message.warning("Vui lòng chọn ít nhất 1 sản phẩm để thanh toán");
-            return;
-        }
-        message.success(`Thanh toán ${selectedItems.length} sản phẩm - Tổng ${formatPrice(totalSelectedValue)}`);
-        // remove selected items to simulate checkout
-        const remaining = items.filter((i) => !i.selected);
-        // replace entire cart: clear then add remaining (library offers clearCart)
-        clearCart();
-        remaining.forEach(r => addItem(r));
-        setCartVisible(false);
-    };
+    const handleProceedCheckout = async () => {
+        try {
+            if (!selectedItems.length) {
+                alert("Vui lòng chọn ít nhất 1 sản phẩm để thanh toán");
+                return;
+            }
 
+            // Ensure user is logged in
+            const token = localStorage.getItem("access_token");
+            if (!token) {
+                alert("Vui lòng đăng nhập để thanh toán");
+                navigate("/login");
+                return;
+            }
+
+            // Prepare GraphQL mutation and variables
+            const gql = `
+              mutation Checkout($items: [CheckoutItemInput!]) {
+                checkout(items: $items) {
+                  EC
+                  EM
+                  order { id total status items { productId quantity price name } }
+                }
+              }
+            `;
+
+            const variables = {
+              items: selectedItems.map(i => ({
+                productId: i._id,
+                name: i.name,
+                price: i.price,
+                quantity: i.quantity
+              }))
+            };
+
+            const resp = await axios.post('/v1/graphql', { query: gql, variables });
+
+            // Normalize possible shapes (axios.customize may return response.data or error.response.data)
+            const body = resp ?? {};
+
+            // Possible shapes:
+            // 1) { data: { checkout: { EC, EM, order } } }   <-- if interceptor didn't unwrap
+            // 2) { checkout: { EC, EM, order } }            <-- if interceptor returned { data: ... } already
+            // 3) { EC, EM } or { message } on error
+            let result = null;
+            if (body.data && body.data.checkout) result = body.data.checkout;
+            else if (body.checkout) result = body.checkout;
+            else if (body.EC !== undefined || body.EM !== undefined) result = body;
+            else if (body.message) {
+                message.error(body.message);
+                return;
+            } else {
+                // unexpected shape
+                console.error("Unexpected GraphQL response:", body);
+                alert("Lỗi phản hồi từ server");
+                return;
+            }
+
+            if (result && Number(result.EC) === 0) {
+                alert(result.EM || "Thanh toán thành công");
+                // remove paid items from local cart
+                selectedItems.forEach(si => {
+                    try { removeItem(si._id); } catch (e) { /* ignore */ }
+                });
+                setCartVisible(false);
+            } else {
+                // show EM or fallback
+                const em = result?.EM || result?.message || "Thanh toán không thành công";
+                alert(em);
+            }
+        } catch (err) {
+            console.error("checkout error:", err);
+            message.error("Lỗi khi thực hiện thanh toán");
+        }
+     };
+ 
     // Fetch Products
     const fetchProducts = useCallback(async () => {
         try {
@@ -172,7 +234,7 @@ const ProductsPage = () => {
     const handleReset = () => {
         setKeyword("");
         setCategory("");
-        setPriceRange([0, 100000000]);
+        setPriceRange([0, 1000000000]);
         setSortBy("newest");
         setFilters({
             keyword: "",
@@ -286,7 +348,7 @@ const ProductsPage = () => {
                             <Slider
                                 range
                                 min={0}
-                                max={10000000}
+                                max={100000000}
                                 step={100000}
                                 value={priceRange}
                                 onChange={setPriceRange}
